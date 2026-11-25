@@ -1,0 +1,42 @@
+{
+  "name": "ostrakon",
+  "version": "0.6.2",
+  "description": "Ostrakon telemetry hooks for Claude Code: one small event per hook (tokens, cost, tool, domain).",
+  "author": {
+    "name": "Ostrakon contributors"
+  },
+  "license": "MIT",
+  "userConfig": {
+    "api_url": {
+      "type": "string",
+      "title": "Ostrakon API URL",
+      "description": "Base URL of the Ostrakon ingestion endpoint, e.g. https://ostrakon.example.com (no scheme: https:// is added; http:// is kept for a local self-host; a trailing /api/v1 is stripped).",
+      "required": true
+    },
+    "api_key": {
+      "type": "string",
+      "title": "Ostrakon API key",
+      "description": "Stored in the secure credential store. Scopes: trigger:read:*, trigger:create:*, trigger:hit:* (the \"Plugin / telemetry\" preset).",
+      "sensitive": true,
+      "required": true
+    },
+    "domain_rules": {
+      "type": "string",
+      "title": "Domain rules (optional)",
+      "description": "Optional. Path-prefix to domain rules, '<prefix>=<domain>' separated by ';' or newlines, first match wins. '{rel:N}' in the domain is replaced by the first N path segments below the prefix. Default: project:<repo>, else unknown.",
+      "required": false
+    },
+    "watch_paths": {
+      "type": "string",
+      "title": "Watched paths (optional)",
+      "description": "Optional. Edit and Write events under a path prefix are sent to the cc-file-write trigger, with the label in the metadata. Entries '<prefix>=<label>[:<glob>]' separated by ';' or newlines, first matching prefix wins, e.g. /home/me/notes=notes:*.md. Without a glob every file counts. Unset: nothing is sent and the trigger is not created.",
+      "required": false
+    },
+    "prices": {
+      "type": "string",
+      "title": "Model prices (JSON)",
+      "description": "Optional. JSON object merged over the built-in table: {\"<model-id>\":{\"input\":N,\"output\":N,\"cache_read\":N,\"cache_write\":N}}, USD per million tokens. A model missing from the table is sent without cost_usd.",
+      "required": false
+    }
+  }
+}

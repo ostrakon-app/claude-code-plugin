@@ -1,0 +1,2 @@
+{"type":"user","message":{"role":"user","content":"p"}}
+{"type":"assistant","message":{"id":"u1","model":"claude-future-9-9","role":"assistant","content":[{"type":"text","text":"x"}],"usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":30,"cache_creation_input_tokens":40}}}
