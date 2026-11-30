@@ -1,10 +1,28 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/ostrakon-lockup-dark.svg">
+  <img src="./.github/assets/ostrakon-lockup-light.svg" alt="Ostrakon" width="160">
+</picture>
+
 # Ostrakon plugin for Claude Code
 
 Telemetry for [Ostrakon](https://github.com/ostrakon-app/ostrakon), the event and counter tracking
-service. Each Claude Code hook sends one small event to your Ostrakon API: tool, session, turn,
+service.
+
+[![Release](https://img.shields.io/github/v/release/ostrakon-app/claude-code-plugin?style=flat)](https://github.com/ostrakon-app/claude-code-plugin/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat)](./LICENSE)
+[![Docs](https://img.shields.io/badge/docs-docs.ostrakon.dev-blue?style=flat)](https://docs.ostrakon.dev)
+
+[Docs](https://docs.ostrakon.dev) · [Install](#install) · [Releases](https://github.com/ostrakon-app/claude-code-plugin/releases)
+
+</div>
+
+Each Claude Code hook sends one small event to your Ostrakon API: tool, session, turn,
 subagent, token and cost counters.
 
-Status: early.
+> [!NOTE]
+> Status: early.
 
 ## What it does
 
@@ -76,10 +94,13 @@ the `ostra` process (set by the hook, from the `api_key` option), or through the
 /plugin configure ostrakon
 ```
 
-## Configuration
+> [!WARNING]
+> Claude Code keeps `api_key` in its credential store. Never commit the key.
 
-Set the options with `/plugin configure ostrakon`. Claude Code keeps `api_key` in its credential
-store. Never commit the key.
+<details>
+<summary><b>Configuration</b></summary>
+
+Set the options with `/plugin configure ostrakon`.
 
 | Option | Use |
 |--------|-----|
@@ -96,7 +117,10 @@ Environment variables read by the hooks:
 | `OSTRAKON_SESSION_LABEL` | Free label sent as `session_label` on turn and subagent end. |
 | `OSTRAKON_TICKET` | Ticket id sent as `ticket`; when unset, taken from a `<prefix>-<n>` git branch of the cwd. |
 
-## Hooks
+</details>
+
+<details>
+<summary><b>Hooks</b></summary>
 
 | Script | Event | Matcher |
 |--------|-------|---------|
@@ -116,7 +140,10 @@ Environment variables read by the hooks:
 All hooks are `async` except SessionStart, which has a 6 s timeout so its message can be shown. Each
 event is sent with a 3 s timeout.
 
-## Triggers: resolution and cache
+</details>
+
+<details>
+<summary><b>Triggers: resolution and cache</b></summary>
 
 No trigger id is hard-coded. A detached resolver finds each one:
 
@@ -151,7 +178,10 @@ repeated for 60 s, so concurrent hooks produce a single resolution and no creati
 - Manual: `rm ~/.cache/ostrakon/triggers-*.json` (and `~/.cache/ostrakon/resolve-*.stamp` to skip the
   60 s throttle). The next event of each slug re-resolves.
 
-## Domain detection
+</details>
+
+<details>
+<summary><b>Domain detection</b></summary>
 
 The `domain` is `project:<repo>`: the `<repo>` of a `.../github.com/<owner>/<repo>/...` path, else the
 name of the git top-level directory of the cwd, else `unknown`. Nothing else is assumed.
@@ -167,7 +197,10 @@ are fewer.
 
 With that, a cwd of `/home/me/courses/y1/algo/tp2/src` gets `course:y1/algo/tp2`.
 
-## Watched paths
+</details>
+
+<details>
+<summary><b>Watched paths</b></summary>
 
 Without `watch_paths`, file writes are not tracked at all. Format: `<prefix>=<label>[:<glob>]` entries
 separated by `;` or newlines. The first prefix that matches (on a path boundary) wins; the optional
@@ -181,7 +214,10 @@ glob is matched against the file name, no glob means every file. An Edit or Writ
 Here `.md` files under `/home/me/notes` get `label=notes`, any file under `/home/me/docs` gets
 `label=docs`.
 
-## Config error messages
+</details>
+
+<details>
+<summary><b>Config error messages</b></summary>
 
 A wrong config would lose events silently, so the SessionStart hook prints one short message in the
 session (JSON `systemMessage`), once per session, with the cause. The messages are in French, as in
@@ -201,7 +237,10 @@ setup costs no request. A send failure (3xx, 401, 403) is remembered: the `curl`
 such line of `failed.log` is used. It shows at the next SessionStart, then is consumed. The hook
 always exits 0.
 
-## Turn and agent usage
+</details>
+
+<details>
+<summary><b>Turn and agent usage</b></summary>
 
 `cc-turn-end` (Stop, reads `transcript_path`) and `cc-agent-stop` (SubagentStop, reads
 `agent_transcript_path`) add `model` (the one with most output tokens), `tok_in`, `tok_out`,
@@ -213,12 +252,15 @@ wins), summed per model. `cost_usd` uses the 5 minute cache write price and is o
 of the turn is not in the price table. If the transcript still ends on a tool result (async write),
 the read is retried 3 times, 0.3 s apart, then sent as is.
 
+</details>
+
 ## Skill and workflow
 
 - `ostra`: how to use the Ostrakon CLI (install, auth, trigger ids, read-only stats and events
   queries, `events send` only on request).
 
-## Local state
+<details>
+<summary><b>Local state</b></summary>
 
 All under `$XDG_CACHE_HOME/ostrakon/` (default `~/.cache/ostrakon/`):
 
@@ -230,11 +272,16 @@ All under `$XDG_CACHE_HOME/ostrakon/` (default `~/.cache/ostrakon/`):
   CLI itself fails to run. With `curl` it is `<ts> <slug> http=<code>` or `curl_exit=<n>`. Resolver
   problems are `<ts> resolve error=...`.
 
-## Tests
+</details>
+
+<details>
+<summary><b>Tests</b></summary>
 
 `bash tests/run.sh` runs against synthetic transcripts in `tests/fixtures/`, a fake `curl` that plays
 the API (no network, no real account) and a stub `ostra` that records its arguments and checks the
 key is absent from them.
+
+</details>
 
 ## Related
 
