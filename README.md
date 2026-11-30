@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/ostrakon-lockup-dark.svg">
-  <img src="./.github/assets/ostrakon-lockup-light.svg" alt="Ostrakon" width="160">
+  <source media="(prefers-color-scheme: dark)" srcset="./.github/assets/ostrakon-symbol-dark.svg">
+  <img src="./.github/assets/ostrakon-symbol-light.svg" alt="Ostrakon" width="96">
 </picture>
 
 # Ostrakon plugin for Claude Code
