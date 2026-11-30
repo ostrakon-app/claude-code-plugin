@@ -7,9 +7,6 @@ Do not open a public issue for a vulnerability.
 Report it by email to security@ostrakon.dev, or through GitHub's private vulnerability reporting
 (Security tab, "Report a vulnerability"). Use whichever you prefer.
 
-TODO(human): the channel above holds once the mailbox exists and private vulnerability reporting
-is enabled. Create and test the mailbox, enable private vulnerability reporting on the 3 repos.
-
 Useful in a report:
 
 - what you found and the component (hooks, commands, how credentials are handled)
