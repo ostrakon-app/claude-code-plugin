@@ -375,7 +375,7 @@ assert "file-write: ignores a WATCH_PATHS environment variable (opt-in by option
 fw /n/v/a.md
 assert "file-write: no watch_paths option: nothing sent" test "$RC" -eq 0 -a ! -e "$TMP/body.json"
 fw /n/v/a.md CLAUDE_PLUGIN_OPTION_WATCH_PATHS='/n/v=notes:*.md'
-check "file-write: matching prefix and glob sends cc-file-write with the label" '.trigger == "cc-file-write" and .label == "notes" and .file == "/n/v/a.md"'
+check "file-write: matching prefix and glob sends cc-file-write with the label" '.trigger == "cc-file-write" and .label == "notes" and .file == "a.md"'
 fw /n/v/a.txt CLAUDE_PLUGIN_OPTION_WATCH_PATHS='/n/v=notes:*.md'
 assert "file-write: glob mismatch: nothing sent" test "$RC" -eq 0 -a ! -e "$TMP/body.json"
 fw /n/v/sub/dir/a.txt CLAUDE_PLUGIN_OPTION_WATCH_PATHS='/n/v=notes'
@@ -529,6 +529,46 @@ assert "session-start.sh: exit 0" test "$RC" -eq 0
 assert "session-start.sh: stdout is a systemMessage JSON" jqt '.systemMessage | length > 0' <<<"$OUT"
 assert "hooks.json: SessionStart is not async and has a short timeout" \
   jqt '.hooks.SessionStart[0].hooks[0] | (.async // false) == false and .timeout <= 10' "$HERE/../hooks/hooks.json"
+
+# ---- privacy: detail presets, per-field overrides, invalid values ----
+srv_reset; seed_cache
+PRIV_REPO="$TMP/priv/proj"; mkdir -p "$PRIV_REPO/sub/deep"; git -C "$PRIV_REPO" init -q 2>/dev/null
+PP="{\"cwd\":\"$PRIV_REPO/sub\",\"tool_name\":\"Write\",\"tool_input\":{\"file_path\":\"$PRIV_REPO/sub/deep/a.txt\"}}"
+GC=GIT_CONFIG_GLOBAL=/dev/null
+run cc-tool-use "$PP" $GC
+check "detail default (minimal): cwd root name, file name, host and user sent" \
+  ".cwd == \"proj\" and .file == \"a.txt\" and (.host | length > 0) and (.user | length > 0)"
+run cc-tool-use "$PP" $GC CLAUDE_PLUGIN_OPTION_DETAIL=minimal
+check "detail=minimal" '.cwd == "proj" and .file == "a.txt"'
+run cc-tool-use "$PP" $GC CLAUDE_PLUGIN_OPTION_DETAIL=paths
+check "detail=paths: relative to the git root" '.cwd == "sub" and .file == "sub/deep/a.txt" and has("host") and has("user")'
+run cc-tool-use "$PP" $GC CLAUDE_PLUGIN_OPTION_DETAIL=full
+check "detail=full: full paths" ".cwd == \"$PRIV_REPO/sub\" and .file == \"$PRIV_REPO/sub/deep/a.txt\""
+run cc-tool-use "$PP" $GC CLAUDE_PLUGIN_OPTION_DETAIL=full CLAUDE_PLUGIN_OPTION_CWD=none
+check "override cwd=none: field absent, file still full" 'has("cwd") | not' 
+check "override cwd=none keeps file" ".file == \"$PRIV_REPO/sub/deep/a.txt\""
+run cc-tool-use "$PP" $GC CLAUDE_PLUGIN_OPTION_FILE=none
+check "override file=none: field absent, cwd stays minimal" '(has("file") | not) and .cwd == "proj"'
+run cc-tool-use "$PP" $GC CLAUDE_PLUGIN_OPTION_CWD=relative CLAUDE_PLUGIN_OPTION_FILE=relative
+check "override cwd/file=relative over minimal" '.cwd == "sub" and .file == "sub/deep/a.txt"'
+run cc-tool-use "$PP" $GC CLAUDE_PLUGIN_OPTION_HOST=off
+check "override host=off: field absent, user kept" '(has("host") | not) and has("user")'
+run cc-tool-use "$PP" $GC CLAUDE_PLUGIN_OPTION_USER=off
+check "override user=off: field absent, host kept" '(has("user") | not) and has("host")'
+run cc-tool-use "$PP" $GC CLAUDE_PLUGIN_OPTION_DETAIL=bogus
+check "invalid detail: falls back to minimal" '.cwd == "proj" and .file == "a.txt"'
+run cc-tool-use "$PP" $GC CLAUDE_PLUGIN_OPTION_DETAIL=full CLAUDE_PLUGIN_OPTION_CWD=bogus
+check "invalid cwd: falls back to the minimal value" '.cwd == "proj"'
+OUT=$(hook_env CLAUDE_PLUGIN_OPTION_DETAIL=bogus bash "$HOOK" --check spriv1 </dev/null)
+assert "invalid detail: SessionStart message names the option" jqt '.systemMessage | test("detail=.bogus.") and test("minimal")' <<<"$OUT"
+OUT=$(hook_env CLAUDE_PLUGIN_OPTION_HOST=maybe bash "$HOOK" --check spriv2 </dev/null)
+assert "invalid host: SessionStart message names the option" jqt '.systemMessage | test("host=.maybe.")' <<<"$OUT"
+# domain and watch_paths still use the full path
+run cc-tool-use "{\"cwd\":\"/srv/u/notes/x\",\"tool_name\":\"Read\"}" CLAUDE_PLUGIN_OPTION_DOMAIN_RULES='/srv/u/notes=notes'
+check "privacy: domain_rules computed on the full cwd before reduction" '.domain == "notes" and .cwd == "x"'
+srv_reset; seed_fw_cache
+fw /n/v/a.md CLAUDE_PLUGIN_OPTION_WATCH_PATHS='/n/v=notes:*.md'
+check "privacy: watch_paths matches the full path, file reduced to its name" '.label == "notes" and .file == "a.md"'
 
 # no options: silent exit 0
 printf '{}' | env -i PATH="$TMP/bin:$NOCLI_PATH" HOME="$TMP/home" SRV="$SRV" bash "$HOOK" cc-tool-use

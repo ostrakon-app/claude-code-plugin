@@ -46,11 +46,12 @@ you set `watch_paths`.
 Every event carries these fields:
 
 - `source` (always `claude_code`) and `trigger` (the trigger slug)
-- `host` (hostname) and `user` (`$USER`)
-- `cwd` (first 200 characters)
+- `host` (hostname) and `user` (`$USER`), each can be turned off (see What is sent)
+- `cwd`: the git root folder name by default (see What is sent for the other levels, up to the full
+  path, 200 characters max)
 - `tool`: the tool name, or the hook event name when there is no tool (first 100 characters)
-- `file`: the file path of the tool call (first 200 characters). For a Bash tool call, it holds the
-  program name only, never its arguments.
+- `file`: the file name of the tool call by default (see What is sent, up to the full path, 200
+  characters max). For a Bash tool call, it holds the program name only, never its arguments.
 - `session` (session id), `skill` (skill name, set by `cc-skill-use`) and `domain`
 
 Some events add fields:
@@ -76,7 +77,7 @@ Not sent: prompts, conversation content, command arguments, file contents. Event
   dialog selects them: `trigger:read:*` (list and resolve the triggers by name), `trigger:create:*`
   (create a missing trigger, for example `cc-file-write` once `watch_paths` is set) and
   `trigger:hit:*` (send the events, also for triggers created after the key). `trigger:create:*`
-  needs an Ostrakon release that includes it (the next one); before that, give the key
+  exists since Ostrakon API v0.8.9 (BEC-349); on an older API, give the key
   `trigger:manage:*` or create the triggers by hand. See the
   [API keys guide](https://github.com/ostrakon-app/ostrakon/blob/main/docs/guides/api-keys.md).
 - A sender, tried in this order: [`ostra`](https://github.com/ostrakon-app/ostra) if it is on the
@@ -106,6 +107,9 @@ Set the options with `/plugin configure ostrakon`.
 |--------|-----|
 | `api_url` | Base URL of your Ostrakon instance, e.g. `https://ostrakon.example.com`. A trailing `/api/v1` is stripped. Without a scheme, `https://` is added; an explicit `http://` is kept (local self-host). Required. |
 | `api_key` | API key. Required. |
+| `detail` | Optional: `minimal` (default), `paths` or `full`, see What is sent. |
+| `cwd`, `file` | Optional: `none`, `name`, `relative` or `full`. Wins over `detail` for that field. |
+| `host`, `user` | Optional: `on` or `off`. Wins over `detail` for that field. |
 | `domain_rules` | Your own domain rules, see Domain detection. Empty by default. |
 | `watch_paths` | Your own watched paths, see Watched paths. Empty by default: nothing is sent for file writes and the `cc-file-write` trigger is not created. |
 | `prices` | JSON merged over `hooks/prices.default.json`: `{"<model-id>":{"input":N,"output":N,"cache_read":N,"cache_write":N}}`, in USD per million tokens. A model missing from the table is sent without `cost_usd`. |
@@ -177,6 +181,54 @@ repeated for 60 s, so concurrent hooks produce a single resolution and no creati
   `date -d`; elsewhere only the TTL applies.
 - Manual: `rm ~/.cache/ostrakon/triggers-*.json` (and `~/.cache/ostrakon/resolve-*.stamp` to skip the
   60 s throttle). The next event of each slug re-resolves.
+
+</details>
+
+<details>
+<summary><b>What is sent</b></summary>
+
+Every event carries: `source`, `trigger`, `tool` (the program name only for Bash, never its
+arguments), `session`, `skill`, `domain`, plus the usage counters below for `cc-turn-end` and
+`cc-agent-stop`. Four fields depend on the `detail` preset:
+
+| Preset | `cwd` | `file` | `host` | `user` |
+|--------|-------|--------|--------|--------|
+| `minimal` (default) | git root folder name (else last path segment) | file name | hostname | `$USER` |
+| `paths` | relative to the git root (`.` at the root; last segment outside a repo) | relative to the git root (file name when outside it) | hostname | `$USER` |
+| `full` | full path, 200 chars max | full path, 200 chars max | hostname | `$USER` |
+
+Per-field options win over the preset: `cwd` and `file` take `none`, `name`, `relative` or `full`;
+`host` and `user` take `on` or `off`. `none` and `off` omit the field from the metadata (no empty
+string). An invalid value shows an error at SessionStart and that field falls back to its `minimal`
+value.
+
+Before 0.7.0 the behavior was `full`: set `detail = full` to keep the current views that rely on full
+paths. `domain_rules`, the default `project:<repo>` domain and `watch_paths` are computed on the full
+local path before any reduction, so they are not affected by these options.
+
+</details>
+
+<details>
+<summary><b>API key scopes</b></summary>
+
+Create the key in the web app (Settings, Developer, API keys). The "Plugin / telemetry" preset of the
+key creation dialog selects the three scopes below on all triggers:
+
+| Scope | Used for |
+|-------|----------|
+| `trigger:read:*` | List the triggers and resolve them by name. |
+| `trigger:create:*` | Create a missing trigger, for example `cc-file-write` once `watch_paths` is set. |
+| `trigger:hit:*` | Send the events. The wildcard also covers triggers created after the key. |
+
+Creating a trigger (`POST /triggers`) is accepted with `trigger:create:*` or `trigger:manage:*`.
+`create` only works on the `*` target and implies no other action: it does not give `read` nor `hit`,
+so the key still needs `trigger:read:*` and `trigger:hit:*`. `trigger:manage:*` alone is enough for
+everything: it implies create, read and hit (and also write, delete, stats, share, admin, transfer),
+which is more than the plugin needs. See the
+[API keys guide](https://github.com/ostrakon-app/ostrakon/blob/main/docs/guides/api-keys.md).
+
+Without `trigger:read:*` the plugin cannot resolve the triggers (403 at SessionStart, see Config error
+messages). Without `trigger:hit:*` the events are refused (403 on send).
 
 </details>
 
@@ -256,8 +308,8 @@ the read is retried 3 times, 0.3 s apart, then sent as is.
 
 ## Skill and workflow
 
-- `ostra`: how to use the Ostrakon CLI (install, auth, trigger ids, read-only stats and events
-  queries, `events send` only on request).
+- `ostra`: how to use the [Ostrakon CLI](https://github.com/ostrakon-app/ostra) (install, auth,
+  trigger ids, read-only stats and events queries, `events send` only on request).
 
 <details>
 <summary><b>Local state</b></summary>

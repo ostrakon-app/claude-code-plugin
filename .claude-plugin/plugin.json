@@ -1,6 +1,6 @@
 {
   "name": "ostrakon",
-  "version": "0.6.2",
+  "version": "0.7.0",
   "description": "Ostrakon telemetry hooks for Claude Code: one small event per hook (tokens, cost, tool, domain).",
   "author": {
     "name": "Ostrakon contributors"
@@ -36,6 +36,36 @@
       "type": "string",
       "title": "Model prices (JSON)",
       "description": "Optional. JSON object merged over the built-in table: {\"<model-id>\":{\"input\":N,\"output\":N,\"cache_read\":N,\"cache_write\":N}}, USD per million tokens. A model missing from the table is sent without cost_usd.",
+      "required": false
+    },
+    "detail": {
+      "type": "string",
+      "title": "Detail level (optional)",
+      "description": "Optional. How much of the local environment is sent: minimal (default: cwd as the git root folder name, file as the file name, host and user as is), paths (cwd and file relative to the git root) or full (full paths, 200 chars max, the behavior before 0.7.0). Per-field options below win over it.",
+      "required": false
+    },
+    "cwd": {
+      "type": "string",
+      "title": "cwd field (optional)",
+      "description": "Optional. none (not sent), name, relative (to the git root) or full. Overrides detail for the cwd field.",
+      "required": false
+    },
+    "file": {
+      "type": "string",
+      "title": "file field (optional)",
+      "description": "Optional. none (not sent), name, relative (to the git root) or full. Overrides detail for the file field.",
+      "required": false
+    },
+    "host": {
+      "type": "string",
+      "title": "host field (optional)",
+      "description": "Optional. on (hostname sent) or off (not sent). Overrides detail for the host field.",
+      "required": false
+    },
+    "user": {
+      "type": "string",
+      "title": "user field (optional)",
+      "description": "Optional. on ($USER sent) or off (not sent). Overrides detail for the user field.",
       "required": false
     }
   }

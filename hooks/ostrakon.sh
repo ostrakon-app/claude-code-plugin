@@ -4,7 +4,8 @@
 #        ostrakon.sh --resolve        (detached trigger resolver, see below)
 # Called by individual hooks in hooks/ostrakon/. Always exits 0.
 #
-# Privacy: Bash commands are reduced to the program name, never arguments.
+# Privacy: Bash commands are reduced to the program name, never arguments. cwd, file, host
+# and user follow the `detail` preset and per-field options (default minimal, see README).
 # The API key is never in argv: the sender gets it from the environment, curl on stdin (-K -).
 # Events go through `ostra events send --hook` when ostra is in PATH, else curl.
 #
@@ -34,6 +35,35 @@ API_URL="${API_URL%/}"
 API_URL="${API_URL%/api/v1}"
 [ -n "$API_URL" ] || exit 0
 [[ "$API_URL" =~ ^[A-Za-z][A-Za-z0-9+.-]*:// ]] || API_URL="https://${API_URL}"
+
+# Metadata detail (privacy): `detail` preset, per-field settings win over it. An invalid value
+# is reported by --check at SessionStart and falls back to the minimal value of that field.
+PRIVACY_ERRORS=""
+privacy_opt() { # privacy_opt <name> <minimal-value> <allowed words...>: sets OPT_VAL ("" when unset)
+  local name="$1" mini="$2" var val; shift 2
+  var="CLAUDE_PLUGIN_OPTION_${name^^}"; val="${!var:-}"
+  val="${val#"${val%%[![:space:]]*}"}"; val="${val%"${val##*[![:space:]]}"}"; val="${val,,}"
+  OPT_VAL=""
+  [ -n "$val" ] || return 0
+  case " $* " in
+    *" $val "*) OPT_VAL="$val" ;;
+    *) OPT_VAL="$mini"; PRIVACY_ERRORS="${PRIVACY_ERRORS:+$PRIVACY_ERRORS, }${name}='${!var}'" ;;
+  esac
+}
+resolve_privacy() {
+  PRIVACY_ERRORS=""
+  privacy_opt detail minimal minimal paths full
+  case "${OPT_VAL:-minimal}" in
+    minimal) OPT_CWD=name OPT_FILE=name OPT_HOST=on OPT_USER=on ;;
+    paths) OPT_CWD=relative OPT_FILE=relative OPT_HOST=on OPT_USER=on ;;
+    full) OPT_CWD=full OPT_FILE=full OPT_HOST=on OPT_USER=on ;;
+  esac
+  privacy_opt cwd name none name relative full; [ -z "$OPT_VAL" ] || OPT_CWD="$OPT_VAL"
+  privacy_opt file name none name relative full; [ -z "$OPT_VAL" ] || OPT_FILE="$OPT_VAL"
+  privacy_opt host on on off; [ -z "$OPT_VAL" ] || OPT_HOST="$OPT_VAL"
+  privacy_opt user on on off; [ -z "$OPT_VAL" ] || OPT_USER="$OPT_VAL"
+}
+resolve_privacy
 
 command -v jq >/dev/null 2>&1 || exit 0
 
@@ -214,13 +244,16 @@ check_config() {
     marker="${CACHE_DIR}/warned-${sid}"
     [ ! -e "$marker" ] || return 0
   fi
-  command -v curl >/dev/null 2>&1 || return 0
+  if [ -n "$PRIVACY_ERRORS" ]; then
+    msg="valeur invalide pour ${PRIVACY_ERRORS} (detail: minimal|paths|full, cwd et file: none|name|relative|full, host et user: on|off): repli sur minimal"
+  fi
+  command -v curl >/dev/null 2>&1 || { [ -z "$msg" ] || { [ -z "$marker" ] || : >"$marker"; jq -cn --arg m "Ostrakon: ${msg}." '{systemMessage:$m}'; }; return 0; }
   if ! cache_complete_fresh; then
     out="${CACHE_DIR}/.probe.$$"
     code=$(API_MAX_TIME=3 api_call GET "/triggers?limit=1" "$out"); rc=$?
     rm -f "$out"
-    if [ "$rc" -ne 0 ]; then msg=$(cause_text curl list)
-    elif [[ ! "$code" =~ ^2 ]]; then msg=$(cause_text "$code" list); fi
+    if [ "$rc" -ne 0 ]; then msg="${msg:+$msg; }$(cause_text curl list)"
+    elif [[ ! "$code" =~ ^2 ]]; then msg="${msg:+$msg; }$(cause_text "$code" list)"; fi
   fi
   ec=$(last_event_failure)
   if [ -n "$ec" ]; then
@@ -360,6 +393,35 @@ detect_domain() {
 }
 DOMAIN=$(detect_domain)
 
+# Reduce cwd and file per the privacy options. Done AFTER the domain (and watch_paths, which
+# runs in file-write.sh) so those still see the full local path. A field set to none is absent.
+GIT_ROOT=""
+if [ "$OPT_CWD" != full ] || [ "$OPT_FILE" != full ]; then
+  if [ "$OPT_CWD" = name ] || [ "$OPT_CWD" = relative ] || [ "$OPT_FILE" = relative ]; then
+    [ -d "$CWD" ] && GIT_ROOT=$(timeout 1 git -C "$CWD" rev-parse --show-toplevel 2>/dev/null) || GIT_ROOT=""
+  fi
+fi
+reduce_path() { # reduce_path <mode> <path> <is-cwd 0|1>: echoes the reduced value
+  local mode="$1" p="$2" iscwd="$3" rel
+  case "$mode" in
+    full) printf '%s' "$p"; return ;;
+  esac
+  [[ "$p" == /* ]] || { printf '%s' "$p"; return; }   # program name of a Bash event
+  case "$mode" in
+    name)
+      if [ "$iscwd" = 1 ] && [ -n "$GIT_ROOT" ]; then p="$GIT_ROOT"; fi
+      p="${p%/}"; printf '%s' "${p##*/}" ;;
+    relative)
+      if [ -n "$GIT_ROOT" ] && { [ "$p" = "$GIT_ROOT" ] || [[ "$p" == "$GIT_ROOT"/* ]]; }; then
+        rel="${p#"$GIT_ROOT"}"; rel="${rel#/}"; printf '%s' "${rel:-.}"
+      else
+        p="${p%/}"; printf '%s' "${p##*/}"
+      fi ;;
+  esac
+}
+SEND_CWD=$(reduce_path "$OPT_CWD" "$CWD" 1)
+SEND_FILE=$(reduce_path "$OPT_FILE" "$FILE_PATH" 0)
+
 # cc-turn-end / cc-agent-stop: tokens, estimated cost, session label and ticket.
 # Counters and ids only, never conversation content.
 USAGE_JSON="{}"
@@ -430,11 +492,12 @@ fi
 
 BODY=$(jq -cn \
   --arg slug "$TRIGGER_SLUG" \
-  --arg host "$(hostname)" \
+  --arg host "$([ "$OPT_HOST" = on ] && hostname)" \
   --arg user "${USER:-unknown}" \
-  --arg cwd "${CWD:0:200}" \
+  --arg cwd "${SEND_CWD:0:200}" \
+  --arg opt_cwd "$OPT_CWD" --arg opt_file "$OPT_FILE" --arg opt_host "$OPT_HOST" --arg opt_user "$OPT_USER" \
   --arg tool "${TOOL_NAME:0:100}" \
-  --arg file "${FILE_PATH:0:200}" \
+  --arg file "${SEND_FILE:0:200}" \
   --arg sid "$SESSION_ID" \
   --arg skill "${SKILL_NAME:0:100}" \
   --arg domain "${DOMAIN:0:100}" \
@@ -443,7 +506,11 @@ BODY=$(jq -cn \
   --arg agent_type "${AGENT_TYPE:0:100}" \
   --arg label "${OSTRAKON_FILE_LABEL:-}" \
   --argjson usage "$USAGE_JSON" \
-  '{metadata:({source:"claude_code",trigger:$slug,host:$host,user:$user,cwd:$cwd,tool:$tool,file:$file,session:$sid,skill:$skill,domain:$domain}
+  '{metadata:({source:"claude_code",trigger:$slug,tool:$tool,session:$sid,skill:$skill,domain:$domain}
+    + (if $opt_host == "on" then {host:$host} else {} end)
+    + (if $opt_user == "on" then {user:$user} else {} end)
+    + (if $opt_cwd != "none" then {cwd:$cwd} else {} end)
+    + (if $opt_file != "none" then {file:$file} else {} end)
     + (if $source != "" then {session_source:$source} else {} end)
     + (if $reason != "" then {reason:$reason} else {} end)
     + (if $agent_type != "" then {agent_type:$agent_type} else {} end)
