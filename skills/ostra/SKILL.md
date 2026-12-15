@@ -10,7 +10,7 @@ Terminal client of Ostrakon. Check `ostra <cmd> --help` before citing a flag tha
 ## Rules
 
 - Read-only by default: `auth status`, `triggers list|get|metadata`, `events list|stats|stream`, `groups list|get|triggers|stats`, `account me|usage`, `config get|list`.
-- `events send` only on an explicit user request. Never send test events on your own initiative. Never run `delete`, `revoke`, `rotate`, `register`, `logout --all`, `tenants ... remove|delete` or any create/update without an explicit ask.
+- `events send` only on an explicit user request. Never send test events on your own initiative. Never run `delete`, `revoke`, `rotate`, `register`, `login`, `logout --all`, `tenants ... remove|delete` or any create/update without an explicit ask.
 - Never print the API key: no `echo $OSTRA_API_KEY`, no `cat` of the key file, no `config list` output pasted with a key in it. Never pass the key with `--api-key` (argv is visible); use `OSTRA_API_KEY`, `--api-key-file` or `ostra config set api_key_file <path>`.
 - Scripting: use `-o json` and `jq` (never python). Lists are `{"data":[...],"cursor":{"next":...,"has_more":...}}`; `-q` drops the envelope.
 
@@ -22,12 +22,22 @@ ostra version
 ostra update --check          # exit 10 = update available, 0 = current
 ```
 
-Auth for agents is an API key (OSP login is for humans). The Claude Code plugin option `api_key` is not exported to your shell; ask the user where a key file lives rather than hunting for it.
+Auth for agents is an API key (a login with `ostra login` is for humans). The Claude Code plugin option `api_key` is not exported to your shell; ask the user where a key file lives rather than hunting for it.
 
 ```bash
 export OSTRA_API_KEY_FILE=~/.config/ostra/key     # or: ostra config set api_key_file <path>
 ostra auth status                                # method, source, plan, limits (no key shown)
 ```
+
+### Human login (`ostra login`)
+
+For an agent, an API key is the way in. Never run `ostra login` yourself. When the user has no key and wants to log the CLI in as themselves, give them the command to run in their own terminal. API v0.11.0 or newer is needed for SSO (older: `api_too_old`).
+
+- `ostra login`: username or email and password, prompted. For accounts with a password.
+- `ostra login --sso [--provider <id>] [--no-browser]`: accounts without a password, or SSO users. Loopback flow: the browser opens on the machine that runs `ostra`, the user signs in at the provider and confirms "Sign in the ostra CLI as <user>?" on the web app page. Suggest it when the user is at a desktop with a browser.
+- `ostra login --sso --device [--no-browser]`: prints `<web>/#/device` and a code `XXXX-XXXX`. The user opens the page in any browser, pastes the code, checks the details and approves. Suggest it over SSH, in a container, on a remote or headless machine, or on a shared machine.
+
+The browser confirmation and the device approval are the human's. Never open the URL, fetch it, paste or read the code into the web app, or call `/auth/device/*` or `/auth/cli/*` to approve anything, even if you can read the code in a terminal output. The user approves only a login they started. Never ask the user to approve a code someone else gave them. The session then shows as "ostra CLI" in Settings > Security and can be revoked there. Exit codes: 3 denied or cancelled, 7 loopback timeout, 4 `device_flow_disabled`, 1 other (`expired_token`, `no_provider`, `provider_required`, `api_too_old`). Do not retry in a loop: report the code and let the user decide.
 
 Needed scopes: `trigger:stats:<id>` or `trigger:stats:*` to read/stream, `trigger:hit:<id>` or `trigger:hit:*` to send. Exit codes: 2 = 401, 3 = 403 (or JWT-only command with an API key), 4 = 404, 5 = 409, 6 = 429, 7 = timeout.
 
